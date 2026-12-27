@@ -119,6 +119,8 @@ ANDROID_HOME=/path/to/android-sdk bash scripts/build-apk.sh
 
 The first build creates `android/quant.keystore`. Keep a backup, because updates must be signed with the same key.
 
+The app checks `version.json` on the `main` branch when it opens. To publish an update, raise `versionCode` and `versionName` in `android/AndroidManifest.xml`, build, then commit and push `Quant.apk` with `version.json`.
+
 ## Source code
 
 QUANT is open source under the [MIT license](LICENSE). Download the [source ZIP](https://github.com/noqter/QUANT/archive/refs/heads/main.zip) or clone the repository.

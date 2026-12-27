@@ -34,6 +34,12 @@ public class MainActivity extends Activity {
         });
         web.loadUrl("file:///android_asset/quant.html");
         setContentView(web);
+        if (state == null) Updater.check(this);
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (Updater.STATUS.equals(intent.getAction())) Updater.onStatus(this, intent);
     }
 
     @Override public void onBackPressed() {

@@ -28,4 +28,9 @@ PASS="${ANDROID_KEYSTORE_PASS:-quantapp}"
 apksigner sign --v4-signing-enabled false --ks "$KS" --ks-pass "pass:$PASS" --ks-key-alias quant \
   --out "$ROOT/Quant.apk" "$W/aligned.apk"
 apksigner verify "$ROOT/Quant.apk"
-echo "Built $ROOT/Quant.apk"
+M="$ROOT/android/AndroidManifest.xml"
+CODE="$(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' "$M")"
+NAME="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$M")"
+printf '{"versionCode":%s,"versionName":"%s","sha256":"%s"}\n' \
+  "$CODE" "$NAME" "$(sha256sum "$ROOT/Quant.apk" | cut -d' ' -f1)" > "$ROOT/version.json"
+echo "Built $ROOT/Quant.apk and version.json"
