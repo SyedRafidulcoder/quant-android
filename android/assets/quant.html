@@ -41,10 +41,39 @@ dialog button{display:block;width:100%;margin:6px 0;background:#23232a;color:#ee
 #swatches{display:flex;flex-wrap:wrap;gap:8px}
 #swatches button{width:auto;min-width:92px;font:13px monospace}
 audio{width:100%}
+/* Desktop QUANT look */
+body{background:#0c0c0e;padding:16px 14px calc(84px + env(safe-area-inset-bottom))}
+body>header,#search,#home,#page,#tabs{max-width:900px}
+#find{display:none}
+header h2{font-weight:800;font-size:24px}
+#search{background:#141417;border:1px solid #2a2a31;border-radius:12px}
+#tabs{display:flex;gap:4px;background:#151518;border-radius:14px;padding:4px;margin-top:12px;margin-bottom:12px;overflow-x:auto}
+#tabs button{flex:1;width:auto;margin:0;padding:9px 12px;background:none;color:#aaaab4;border-radius:10px;font-size:14px}
+#tabs button.on{background:#f4f4f6;color:#101014}
+#tabs[hidden]{display:none}
+.cards{display:grid;grid-template-columns:1fr;gap:8px}
+.card{display:flex;align-items:center;background:#131316;border:1px solid #242429;border-radius:14px;min-width:0}
+.cards .card button{margin:0;background:none;border:0;color:#f2f2f4;width:auto}
+.cards .card .go{flex:1;display:flex;flex-direction:row;align-items:center;gap:12px;padding:12px;text-align:left;min-width:0}
+.go b{display:block;font-size:16px}
+.go small{display:block;color:#a6a6b0;font-weight:normal;font-size:13px;margin-top:2px}
+.cards .card .star{padding:14px;font-size:20px;color:#8b8b96;font-weight:normal}
+.cards .card .star.on{color:#ffd45c}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#101012;border-top:1px solid #232328;padding:6px 8px calc(6px + env(safe-area-inset-bottom));z-index:2}
+nav .brand{display:none}
+nav button{flex:1;width:auto;margin:0;background:none;color:#c9c9d1;font-size:13px;font-weight:600;padding:10px;border-radius:12px}
+nav button.on{background:#f4f4f6;color:#101014}
+@media (min-width:700px){
+  body{padding:22px 24px 24px 210px}
+  nav{right:auto;top:0;width:186px;flex-direction:column;gap:4px;padding:22px 12px;border-top:0;border-right:1px solid #232328;box-sizing:border-box}
+  nav .brand{display:block;font-size:21px;font-weight:800;padding:0 12px 20px}
+  nav button{flex:none;text-align:left;font-size:15px;padding:11px 14px}
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 </style>
 <header><button id="back" aria-label="Back" hidden>‹</button><h2 id="title">QUANT</h2><button id="find" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button></header>
 <input id="search" type="search" placeholder="Search tools" autocomplete="off" hidden>
-<main id="home"></main>
+<div id="tabs"></div><main id="home"></main><nav><div class="brand">✥ QUANT</div></nav>
 <section id="page" hidden>
 <select id="tool" hidden></select><select id="mode"></select>
 <textarea id="text" rows="6" placeholder="Input"></textarea>
@@ -367,33 +396,42 @@ if(typeof document!=='undefined'){
   $('tool').onchange();
   const names=[...$('tool').options].map(o=>o.value),colour=['Color converter','Color contrast','Color shades','Gradient maker'],
     text=['Word count','Letter case','Clean lines','JSON formatter','Base64','URL encoding','UUID generator','Password maker','Unix time'];
+  const SUB=Object.fromEntries(`Word count|Characters, words & reading time;Letter case|Change capitals & code styles;Clean lines|Trim, sort & shuffle;JSON formatter|Pretty or minify;Base64|Encode & decode text;URL encoding|Encode & decode links;Password maker|Passwords & PINs;UUID generator|Random unique IDs;Color converter|HEX, RGB & HSL;Unix time|Dates & timestamps;Data size|Bytes to terabytes;Percentages|Discounts & increases;Random picker|Pick from a list;Color contrast|Readability check;Color shades|Lighter & darker;Gradient maker|CSS gradients;Unit converter|Length, weight & more;Image info|Size & format;Rotate image|Turn or mirror;Resize image|Set a new width;Crop image|Common ratios;Photo filters|Adjustable looks;Blur image|Soften a picture;Pixelate|Blocky mosaic;JPEG compression|Smaller photos;Convert image|PNG, JPG & WEBP;White border|Frame a photo;Round avatar|Circle crop;Photo palette|Main colours;Sharpen|Crisper detail;Color Finder|Tap a pixel;Draw on image|Sketch with a finger;Extract audio|Sound from video;Audio volume|Louder or quieter;Mono audio|Mix to one channel;Audio speed|Faster or slower;Bass boost|Stronger low end;Audio fade|Fade in & out;Normalize audio|Even out the peak;Shorten pauses|Cut long silence;Audio tempo|Speed, same pitch;Reduce noise|Quiet the background;Audio effects|Echo, robot & more;Repeat audio|Loop a clip;QR code|Text or link to QR;Video frame|Grab a still;Stopwatch|Time anything;Countdown|Timer with vibration;Symbol library|Tap to copy`.split(';').map(x=>x.split('|')));
   const GROUPS=[
-    ['Images & video','#79b8ff',k=>IMG[k]||k==='Video frame'],
-    ['Audio','#c59bff',k=>AUDIO[k]],
-    ['Text & developer','#60e5a0',k=>text.includes(k)],
-    ['Colour','#ff9f68',k=>colour.includes(k)],
-    ['Utilities','#ffd45c',k=>true]
+    ['Images','#79b8ff',k=>!!IMG[k]],
+    ['Media','#ffb866',k=>!!AUDIO[k]||k==='Video frame'],
+    ['Text','#5fe3a1',k=>text.includes(k)],
+    ['Other','#c59bff',k=>true]
   ];
+  const load=()=>{try{return JSON.parse(localStorage.getItem('fav'))||[]}catch(e){return []}};
+  const fav=new Set(load());let tab='All',view='Tools';
+  const chip=(label,on,fn,where)=>{const b=document.createElement('button');b.textContent=label;b.classList.toggle('on',on);b.onclick=fn;where.append(b)};
   const list=()=>{
-    const q=$('search').value.trim().toLowerCase(),left=new Set(names);$('home').textContent='';
-    for(const [group,c,has] of GROUPS){
-      const found=[...left].filter(has);found.forEach(k=>left.delete(k));
-      const show=found.filter(k=>(k+' '+group).toLowerCase().includes(q));if(!show.length)continue;
-      const h=document.createElement('h3'),box=document.createElement('div');h.textContent=group;box.className='cards';
-      for(const k of show){
-        const b=document.createElement('button'),i=document.createElement('i');i.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;i.style.setProperty('--c',c);
-        b.append(i,k);b.onclick=()=>{location.hash=encodeURIComponent(k)};box.append(b);
-      }
-      $('home').append(h,box);
+    const q=$('search').value.trim().toLowerCase(),box=document.createElement('div');box.className='cards';
+    $('tabs').textContent=$('home').textContent='';
+    for(const t of ['All','Images','Media','Text','Other'])chip(t,t===tab,()=>{tab=t;list()},$('tabs'));
+    document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.textContent===view));
+    for(const k of names){
+      const [group,c]=GROUPS.find(g=>g[2](k));
+      if((view==='Favorites'&&!fav.has(k))||(tab!=='All'&&tab!==group)||!(k+' '+SUB[k]+' '+group).toLowerCase().includes(q))continue;
+      const card=document.createElement('div'),b=document.createElement('button'),i=document.createElement('i'),t=document.createElement('span'),star=document.createElement('button');
+      card.className='card';b.className='go';i.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;i.style.setProperty('--c',c);
+      t.innerHTML=`<b></b><small></small>`;t.firstChild.textContent=k;t.lastChild.textContent=SUB[k]||'';
+      b.append(i,t);b.onclick=()=>{location.hash=encodeURIComponent(k)};
+      star.className='star'+(fav.has(k)?' on':'');star.textContent=fav.has(k)?'★':'☆';star.setAttribute('aria-label','Favorite '+k);
+      star.onclick=()=>{fav.has(k)?fav.delete(k):fav.add(k);try{localStorage.setItem('fav',JSON.stringify([...fav]))}catch(e){}const y=scrollY;list();scrollTo(0,y)};
+      card.append(b,star);box.append(card);
     }
-    if(!$('home').firstChild){const p=document.createElement('p');p.className='empty';p.textContent='No tools found';$('home').append(p)}
+    if(box.firstChild)$('home').append(box);
+    else{const e=document.createElement('p');e.className='empty';e.textContent=view==='Favorites'&&!fav.size?'Tap ☆ on a tool to keep it here':'No tools found';$('home').append(e)}
   };
+  for(const v of ['Tools','Favorites'])chip(v,false,()=>{view=v;if(location.hash)location.hash='';list()},document.querySelector('nav'));
   let scroll=0;
   const route=()=>{
     const k=decodeURIComponent(location.hash.slice(1)),open=names.includes(k);
     if(open&&!$('home').hidden)scroll=scrollY;
     $('home').hidden=open;$('page').hidden=$('back').hidden=!open;$('find').hidden=open;
-    $('search').hidden=open||!$('search').dataset.on;$('title').textContent=open?k:'QUANT';
+    $('search').hidden=$('tabs').hidden=open;$('title').textContent=open?k:'Tools';
     if(open)$('tool').value=k;
     $('tool').onchange();scrollTo(0,open?0:scroll);
   };
