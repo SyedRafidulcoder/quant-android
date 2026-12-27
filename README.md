@@ -109,7 +109,13 @@ See the [Linux guide](docs/linux.md) for the AppImage, the system packages each 
 
 ## Android
 
+**[Download Quant.apk](https://github.com/SyedRafidulcoder/quant-android/raw/main/Quant.apk)** (Android 7.0+)
+
+Open the file on your phone or tablet. If Android blocks it, allow installs from the app you opened it with. QUANT checks for a newer version when it opens, and Android asks you to confirm each update.
+
 An Android 7.0+ app with 43 of the tools: images, audio, text, colour and everyday utilities. It has a searchable picker and layouts for phones and tablets. It is a separate WebView app, so its tools can behave differently from the desktop ones. For example, audio is saved as WAV and changing audio speed also changes pitch.
+
+### Build from source
 
 Build `Quant.apk` with a JDK, `zip` and the Android build tools (`aapt2`, `d8` or `dalvik-exchange`, `zipalign`, `apksigner`):
 
