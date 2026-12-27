@@ -1,0 +1,274 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark}
+body{font:16px sans-serif;background:#101014;color:#eee;margin:0;padding:16px}
+*{box-sizing:border-box}
+select,textarea,input,button,pre{width:100%;margin:0 0 10px;padding:12px;font:inherit;border:1px solid #333;border-radius:10px;background:#19191d;color:#eee}
+button{background:#60e5a0;color:#101014;border:0;font-weight:bold}
+pre{white-space:pre-wrap;word-break:break-all;min-height:80px;user-select:text}
+canvas{max-width:100%;display:block;margin:0 auto 10px}
+#grid button{width:16.6%;background:#19191d;color:#eee}
+[hidden]{display:none!important}
+header{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+header h2{flex:1;margin:0;font-size:24px}
+header button{width:44px;height:44px;flex:none;margin:0;padding:0;display:grid;place-items:center;background:#19191d;color:#eee;font-size:28px;border:1px solid #2a2a31;border-radius:14px}
+header svg{width:22px;height:22px;fill:none;stroke:#eee;stroke-width:2;stroke-linecap:round}
+h3{margin:18px 2px 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8b8b96}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.cards button{display:flex;flex-direction:column;align-items:flex-start;gap:10px;margin:0;padding:14px;text-align:left;background:#19191d;color:#eee;border:1px solid #2a2a31;border-radius:16px;font-weight:600;font-size:14px}
+.cards button:active{background:#23232a}
+.cards i{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;font-style:normal;font-size:18px;background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--c)}
+.empty{text-align:center;color:#8b8b96;margin-top:40px}
+canvas{max-height:60vh}
+body>header,#search,#home,#page{max-width:1040px;margin-left:auto;margin-right:auto}
+#page{max-width:640px}
+body:has(#home[hidden])>header{max-width:640px}
+@media (min-width:600px){
+  body{padding:28px}
+  .cards{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+  .cards button{flex-direction:row;align-items:center;gap:14px;padding:16px;font-size:16px}
+  .cards i{flex:none;width:44px;height:44px;font-size:21px}
+  h3{margin-top:26px;font-size:13px}
+  #page:not([hidden]){background:#16161a;border:1px solid #2a2a31;border-radius:24px;padding:24px}
+}
+</style>
+<header><button id="back" aria-label="Back" hidden>‹</button><h2 id="title">QUANT</h2><button id="find" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button></header>
+<input id="search" type="search" placeholder="Search tools" autocomplete="off" hidden>
+<main id="home"></main>
+<section id="page" hidden>
+<select id="tool" hidden></select><select id="mode"></select>
+<textarea id="text" rows="6" placeholder="Input"></textarea>
+<input id="num" type="number" placeholder="Number (length / count / %)">
+<input id="file" type="file" accept="image/*">
+<button id="run">Run</button><canvas id="view"></canvas><div id="grid"></div><button id="save">Save image</button><pre id="out"></pre><button id="copy">Copy result</button>
+</section>
+<script src="qrcode.js"></script>
+<script>
+const rand=n=>{const a=new Uint32Array(1),lim=2**32-2**32%n;do crypto.getRandomValues(a);while(a[0]>=lim);return a[0]%n};
+const lines=s=>s.split('\n').map(l=>l.trim()).filter(Boolean);
+const num=s=>{const t=s.trim().replace(',','.'),x=Number(t);if(!t||!isFinite(x))throw 0;return x};
+function json(s,pretty){
+  JSON.parse(s);
+  let out='',d=0,str=false,esc=false;
+  const nl=()=>{if(pretty)out+='\n'+'  '.repeat(d)};
+  for(const c of s){
+    if(str){out+=c;str=esc||c!=='"';esc=!esc&&c==='\\';continue}
+    if(/\s/.test(c))continue;
+    if(c==='}'||c===']'){d--;if(!/[{[]$/.test(out))nl()}else if(/[{[]$/.test(out))nl();
+    out+=c;
+    if(c==='"')str=true;else if(c==='{'||c==='[')d++;else if(c===',')nl();else if(c===':'&&pretty)out+=' ';
+  }
+  return out;
+}
+function color(s){
+  s=s.trim().replace(/^#+/,'');
+  let v;
+  if(/^[0-9a-f]{6}$/i.test(s))v=[0,2,4].map(i=>parseInt(s.substr(i,2),16));
+  else{v=s.replace(/^rgb\(/,'').replace(/\)+$/,'').split(',').map(x=>/^\s*\d+\s*$/.test(x)?+x:999);if(v.length!==3||v.some(x=>x>255))throw 0}
+  return '#'+v.map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase()+' · rgb('+v.join(', ')+')';
+}
+const TOOLS={
+ 'Word count':['',s=>`${[...s].length} characters · ${s.split(/\s+/).filter(Boolean).length} words · ${s?s.split('\n').length:0} lines`],
+ 'Letter case':['ABC,abc,Abc',(s,m)=>m==='ABC'?s.toUpperCase():m==='abc'?s.toLowerCase():s.toLowerCase().replace(/[\p{L}\p{N}'’]+/gu,w=>w.replace(/\p{L}|\p{N}/u,c=>c.toUpperCase()))],
+ 'Clean lines':['Trim,Unique,Sort',(s,m)=>{let l=lines(s);if(m==='Unique')l=[...new Set(l)];if(m==='Sort')l.sort();return l.join('\n')}],
+ 'JSON formatter':['Pretty,Minify',(s,m)=>json(s,m!=='Minify')],
+ 'Base64':['Encode,Decode',(s,m)=>m==='Decode'?new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(s.replace(/\s/g,'')),c=>c.charCodeAt(0))):btoa(Array.from(new TextEncoder().encode(s),b=>String.fromCharCode(b)).join(''))],
+ 'URL encoding':['Encode,Decode',(s,m)=>m==='Decode'?decodeURIComponent(s):encodeURIComponent(s).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase())],
+ 'Password maker':['Symbols,ABC123',(s,m,n)=>{const d='abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'+(m==='ABC123'?'':'!@#$%&*-_+=?');return Array.from({length:n},()=>d[rand(d.length)]).join('')},20],
+ 'UUID generator':['',(s,m,n)=>Array.from({length:n},()=>'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>(c==='x'?rand(16):8+rand(4)).toString(16))).join('\n'),5],
+ 'Color converter':['',color],
+ 'Unix time':['',s=>{s=s.trim();const d=new Date(/^-?\d+$/.test(s)?(s.replace(/^-+/,'').length>10?+s:s*1000):s);return `${d.toLocaleString()} · ${Math.floor(d/1000)} s\n${d.toISOString()}`}],
+ 'Data size':['B,KB,MB,GB,TB',(s,m)=>{const u=['B','KB','MB','GB','TB'],x=num(s)*1000**u.indexOf(m);if(x<0)throw 0;return u.map((k,i)=>x/1000**i+' '+k).join('\n')}],
+ 'Percentages':['',(s,m,n)=>{const x=num(s),y=x*n/100;return `${n} % → ${y}\nDiscounted → ${x-y}\nIncreased → ${x+y}`},10],
+ 'Random picker':['',(s,m,n)=>{const l=lines(s);for(let i=l.length-1;i>0;i--){const j=rand(i+1);[l[i],l[j]]=[l[j],l[i]]}return l.slice(0,n).join('\n')},1]
+};
+const pair=s=>{const l=lines(s);return [l[0],l[1]].map(x=>color(x||'').slice(0,7))};
+const lum=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((a,c,i)=>a+c*[.2126,.7152,.0722][i],0);
+const mix=(a,b,t)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.substr(i,2),16)*(1-t)+parseInt(b.substr(i,2),16)*t).toString(16).padStart(2,'0')).join('').toUpperCase();
+Object.assign(TOOLS,{
+ 'Color contrast':['',s=>{const [a,b]=pair(s).map(lum),r=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);return `${r.toFixed(2)} : 1\nAA ${r>=4.5?'pass':'fail'} · AAA ${r>=7?'pass':'fail'}`}],
+ 'Color shades':['',s=>{const c=color(s).slice(0,7);return [.8,.6,.4,.2].map(t=>mix(c,'#000000',t)).concat(c,[.2,.4,.6,.8].map(t=>mix(c,'#ffffff',t))).join('\n')}],
+ 'Gradient maker':['90deg,180deg,45deg,135deg',(s,m)=>`linear-gradient(${m}, ${pair(s).join(', ')})`]
+});
+const canvas=(w,h)=>{if(w*h>16e6||w<1||h<1)throw 0;const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+function draw(img,w,h,filter,x=0,y=0,W=w,H=h,bg){
+  const c=canvas(W,H),g=c.getContext('2d');
+  if(bg){g.fillStyle=bg;g.fillRect(0,0,W,H)}
+  g.filter=filter||'none';g.drawImage(img,x,y,w,h);return c;
+}
+// name: [modes, run(image, mode, number), default number]
+const IMG={
+ 'Image info':['',null],
+ 'Rotate image':['Right,Left,Half,Mirror',(i,m)=>{const turn=m==='Right'||m==='Left',c=canvas(turn?i.height:i.width,turn?i.width:i.height),g=c.getContext('2d');g.translate(c.width/2,c.height/2);if(m==='Mirror')g.scale(-1,1);else g.rotate({Right:1,Left:-1,Half:2}[m]*Math.PI/2);g.drawImage(i,-i.width/2,-i.height/2);return c}],
+ 'Resize image':['',(i,m,n)=>draw(i,n,Math.max(1,Math.round(i.height*n/i.width))),1080],
+ 'Crop image':['1:1,16:9,9:16,4:5',(i,m)=>{const [a,b]=m.split(':').map(Number),w=Math.max(1,Math.min(i.width,Math.floor(i.height*a/b))),h=Math.max(1,Math.min(i.height,Math.floor(i.width*b/a)));return draw(i,i.width,i.height,'',-(i.width-w)>>1,-(i.height-h)>>1,w,h)}],
+ 'Photo filters':['Gray,Warm,Negative',(i,m)=>draw(i,i.width,i.height,{Gray:'grayscale(1)',Warm:'sepia(.35) saturate(1.3)',Negative:'invert(1)'}[m])],
+ 'Blur image':['',(i,m,n)=>draw(i,i.width,i.height,`blur(${n}px)`),5],
+ 'Pixelate':['',(i,m,n)=>{n=Math.max(2,n);const small=draw(i,Math.ceil(i.width/n),Math.ceil(i.height/n)),c=canvas(i.width,i.height),g=c.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(small,0,0,small.width*n,small.height*n);return c},12],
+ 'JPEG compression':['75,55,90',i=>draw(i,i.width,i.height,'',0,0,i.width,i.height,'#fff')],
+ 'Convert image':['png,jpg,webp',(i,m)=>draw(i,i.width,i.height,'',0,0,i.width,i.height,m==='jpg'&&'#fff')],
+ 'White border':['',(i,m,n)=>draw(i,i.width,i.height,'',n,n,i.width+2*n,i.height+2*n,'#fff'),40],
+ 'Round avatar':['',i=>{const d=Math.min(i.width,i.height),c=canvas(d,d),g=c.getContext('2d');g.arc(d/2,d/2,d/2,0,7);g.clip();g.drawImage(i,(d-i.width)/2,(d-i.height)/2);return c}],
+ 'Photo palette':['',null]
+};
+function palette(i){
+  const c=draw(i,64,64),d=c.getContext('2d').getImageData(0,0,64,64).data,seen={};
+  for(let p=0;p<d.length;p+=4)if(d[p+3]>127){const k='#'+[0,1,2].map(j=>(d[p+j]&240|8).toString(16).padStart(2,'0')).join('').toUpperCase();seen[k]=(seen[k]||0)+1}
+  return Object.entries(seen).sort((a,b)=>b[1]-a[1]).slice(0,8).map(e=>e[0]).join('\n');
+}
+IMG['Sharpen']=['1,2,3',(i,m)=>{
+  const c=draw(i,i.width,i.height),g=c.getContext('2d'),a=g.getImageData(0,0,c.width,c.height),o=a.data.slice(),d=a.data,W=c.width*4,k=m/3;
+  for(let p=W+4;p<d.length-W-4;p++)if(p%4!==3)d[p]=o[p]+k*(4*o[p]-o[p-4]-o[p+4]-o[p-W]-o[p+W]);
+  g.putImageData(a,0,0);return c}];
+IMG['Color Finder']=['',i=>draw(i,i.width,i.height)];
+function wav(b){
+  const C=b.numberOfChannels,N=b.length,v=new DataView(new ArrayBuffer(44+N*C*2)),str=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+  str(0,'RIFF');v.setUint32(4,36+N*C*2,true);str(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,C,true);
+  v.setUint32(24,b.sampleRate,true);v.setUint32(28,b.sampleRate*C*2,true);v.setUint16(32,C*2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,N*C*2,true);
+  for(let c=0;c<C;c++){const d=b.getChannelData(c);for(let i=0;i<N;i++)v.setInt16(44+(i*C+c)*2,Math.max(-1,Math.min(1,d[i]))*32767,true)}
+  return new Blob([v],{type:'audio/wav'});
+}
+const channels=b=>Array.from({length:b.numberOfChannels},(_,c)=>b.getChannelData(c));
+const make=(C,N,rate)=>new AudioBuffer({numberOfChannels:C,length:Math.max(1,N),sampleRate:rate});
+async function render(b,rate,boost){
+  const o=new OfflineAudioContext(b.numberOfChannels,Math.ceil(b.length/rate),b.sampleRate),src=o.createBufferSource();
+  src.buffer=b;src.playbackRate.value=rate;let out=src;
+  if(boost){const f=o.createBiquadFilter();f.type='lowshelf';f.frequency.value=100;f.gain.value=boost;src.connect(f);out=f}
+  out.connect(o.destination);src.start();return o.startRendering();
+}
+// name: [modes, run(buffer, mode, number), default number]
+const AUDIO={
+ 'Extract audio':['',b=>b],
+ 'Audio volume':['',(b,m,n)=>{for(const d of channels(b))for(let i=0;i<d.length;i++)d[i]*=n/100;return b},150],
+ 'Mono audio':['Mix,Left,Right',(b,m)=>{const c=channels(b),o=make(1,b.length,b.sampleRate),d=o.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=m==='Left'?c[0][i]:m==='Right'?c[c.length-1][i]:c.reduce((a,x)=>a+x[i],0)/c.length;return o}],
+ 'Audio speed':['0.5,0.75,1.5,2',(b,m)=>render(b,+m)],
+ 'Bass boost':['3,6,9',(b,m)=>render(b,1,+m)],
+ 'Fade in':['1,2,5',(b,m)=>{const L=m*b.sampleRate;for(const d of channels(b))for(let i=0;i<Math.min(L,d.length);i++)d[i]*=i/L;return b}],
+ 'Normalize audio':['',b=>{let peak=0;for(const d of channels(b))for(const x of d)peak=Math.max(peak,Math.abs(x));if(peak)for(const d of channels(b))for(let i=0;i<d.length;i++)d[i]*=.97/peak;return b}],
+ 'Shorten pauses':['',b=>{
+  const c=channels(b),F=Math.round(b.sampleRate/50),keep=[];let quiet=0;
+  for(let p=0;p<b.length;p+=F){const loud=c.some(d=>d.subarray(p,p+F).some(x=>Math.abs(x)>.01));quiet=loud?0:quiet+1;if(quiet<=15)keep.push(p)}
+  const o=make(c.length,keep.reduce((a,p)=>a+Math.min(F,b.length-p),0),b.sampleRate);
+  c.forEach((d,j)=>{let at=0;for(const p of keep){const part=d.subarray(p,p+F);o.getChannelData(j).set(part,at);at+=part.length}});return o}]
+};
+const OTHER={'QR code':['',null],'Video frame':['',null,0]};
+const grab=(file,at)=>new Promise((ok,no)=>{
+  const v=document.createElement('video');v.muted=true;v.preload='auto';v.onerror=no;
+  v.onloadeddata=()=>{if(at>v.duration)return no();v.onseeked=()=>ok(draw(v,v.videoWidth,v.videoHeight));v.currentTime=at||.001};
+  v.src=URL.createObjectURL(file);
+});
+const SYMBOLS=[...'←↑→↓↔⇒★☆✓✗•·…—–°±×÷≠≈≤≥∞√π€£¥©®™§¶♥♦♣♠♪☀☾⚡✦'];
+if(typeof document!=='undefined'){
+  const $=id=>document.getElementById(id);
+  for(const k of [...Object.keys(TOOLS),...Object.keys(IMG),...Object.keys(AUDIO),...Object.keys(OTHER),'Stopwatch','Countdown','Symbol library'])$('tool').add(new Option(k));
+  let image=null,result=null,timer=0;
+  const stop=()=>{clearInterval(timer);timer=0};
+  const clear=()=>{result=null;$('save').textContent='Save image';$('view').hidden=$('save').hidden=true;$('out').textContent=''};
+  $('tool').onchange=()=>{
+    const k=$('tool').value,t=TOOLS[k]||IMG[k]||AUDIO[k]||OTHER[k]||['',null,k==='Countdown'?60:undefined],modes=t[0],n=t[2];
+    stop();clear();$('grid').textContent='';
+    $('mode').length=0;if(modes)modes.split(',').forEach(x=>$('mode').add(new Option(x)));
+    $('mode').hidden=!modes;$('num').hidden=n===undefined;$('num').value=n??'';
+    const accept=IMG[k]?'image/*':AUDIO[k]?'audio/*,video/*':k==='Video frame'?'video/*':'';
+    $('file').hidden=!accept;$('text').hidden=!TOOLS[k]&&k!=='QR code';
+    if(accept&&$('file').accept!==accept){$('file').accept=accept;$('file').value='';image=null}$('run').hidden=k==='Symbol library';
+    if(k==='Symbol library')for(const c of SYMBOLS){const b=document.createElement('button');b.textContent=c;b.onclick=()=>{$('out').textContent+=c;copy()};$('grid').append(b)}
+  };
+  $('file').onchange=()=>{
+    clear();image=null;const f=$('file').files[0];if(!f||!IMG[$('tool').value])return;
+    const i=new Image();i.onload=()=>{image=i};i.onerror=()=>{$('out').textContent='Cannot open image'};i.src=URL.createObjectURL(f);
+  };
+  $('run').onclick=async()=>{try{
+    const k=$('tool').value,m=$('mode').value,n=Math.round(Math.min(Math.max(+$('num').value||0,0),10000));
+    if(k==='Stopwatch'||k==='Countdown'){
+      if(timer)return stop();
+      const t0=Date.now(),tick=()=>{let t=(Date.now()-t0)/1000;if(k==='Countdown'){t=Math.max(0,n-t);if(!t){stop();navigator.vibrate?.(500)}}$('out').textContent=t.toFixed(1)+' s'};
+      timer=setInterval(tick,100);return tick();
+    }
+    clear();
+    if(TOOLS[k]){
+      $('out').textContent=TOOLS[k][1]($('text').value,m,n);
+      if(k==='Gradient maker'){const c=$('view'),g=c.getContext('2d');c.width=600;c.height=300;const l=g.createLinearGradient(0,0,600,300);pair($('text').value).forEach((x,j)=>l.addColorStop(j,x));g.fillStyle=l;g.fillRect(0,0,600,300);c.hidden=false}
+      return;
+    }
+    const show=(c,ext,quality)=>{
+      const mime='image/'+(ext==='jpg'?'jpeg':ext);result={url:c.toDataURL(mime,quality),name:'quant.'+ext,mime};
+      $('view').width=c.width;$('view').height=c.height;$('view').getContext('2d').drawImage(c,0,0);$('view').hidden=$('save').hidden=false;
+    };
+    if(k==='QR code'){
+      qrcode.stringToBytes=qrcode.stringToBytesFuncs['UTF-8'];
+      const q=qrcode(0,'M');q.addData($('text').value||' ');q.make();const N=q.getModuleCount(),c=canvas((N+8)*8,(N+8)*8),g=c.getContext('2d');
+      g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#000';
+      for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(q.isDark(y,x))g.fillRect((x+4)*8,(y+4)*8,8,8);
+      return show(c,'png');
+    }
+    const f=$('file').files[0];
+    if(k==='Video frame'){if(!f){$('out').textContent='Choose a video first';return}return show(await grab(f,n),'png')}
+    if(AUDIO[k]){
+      if(!f){$('out').textContent='Choose a file first';return}
+      if(f.size>50e6){$('out').textContent='Use a file under 50 MB';return}
+      $('out').textContent='Working…';
+      const input=await new OfflineAudioContext(2,1,44100).decodeAudioData(await f.arrayBuffer());
+      if(input.duration>300){$('out').textContent='Use audio under 5 minutes';return}
+      const blob=wav(await AUDIO[k][1](input,m,n)),r=new FileReader();
+      r.onload=()=>{if($('tool').value!==k)return;result={url:r.result,name:'quant.wav',mime:'audio/wav'};$('save').textContent='Save audio';$('save').hidden=false;$('out').textContent='Ready'};
+      r.readAsDataURL(blob);return;
+    }
+    if(!image){$('out').textContent='Choose an image first';return}
+    if(k==='Image info'){const f=$('file').files[0];$('out').textContent=`${f.name}\n${image.width} × ${image.height}\n${(f.size/1000).toFixed(1)} KB\n${f.type}`;return}
+    if(k==='Photo palette'){$('out').textContent=palette(image);return}
+    const c=IMG[k][1](image,m,n),ext=k==='JPEG compression'?'jpg':k==='Convert image'?m:'png';
+    show(c,ext,k==='JPEG compression'?m/100:.92);
+    if(k==='Color Finder'){$('save').hidden=true;$('out').textContent='Tap the image'}
+  }catch{$('out').textContent='Invalid input'}};
+  $('save').onclick=()=>result&&Android.save(result.url.split(',')[1],result.name,result.mime);
+  const copy=()=>{const r=document.createRange();r.selectNodeContents($('out'));getSelection().removeAllRanges();getSelection().addRange(r);document.execCommand('copy')};
+  $('tool').onchange();
+  const names=[...$('tool').options].map(o=>o.value),colour=['Color converter','Color contrast','Color shades','Gradient maker'],
+    text=['Word count','Letter case','Clean lines','JSON formatter','Base64','URL encoding','UUID generator','Password maker','Unix time'];
+  const GROUPS=[
+    ['Images & video','▣','#79b8ff',k=>IMG[k]||k==='Video frame'],
+    ['Audio','♪','#c59bff',k=>AUDIO[k]],
+    ['Text & developer','¶','#60e5a0',k=>text.includes(k)],
+    ['Colour','◐','#ff9f68',k=>colour.includes(k)],
+    ['Utilities','✦','#ffd45c',k=>true]
+  ];
+  const list=()=>{
+    const q=$('search').value.trim().toLowerCase(),left=new Set(names);$('home').textContent='';
+    for(const [group,icon,c,has] of GROUPS){
+      const found=[...left].filter(has);found.forEach(k=>left.delete(k));
+      const show=found.filter(k=>(k+' '+group).toLowerCase().includes(q));if(!show.length)continue;
+      const h=document.createElement('h3'),box=document.createElement('div');h.textContent=group;box.className='cards';
+      for(const k of show){
+        const b=document.createElement('button'),i=document.createElement('i');i.textContent=icon;i.style.setProperty('--c',c);
+        b.append(i,k);b.onclick=()=>{location.hash=encodeURIComponent(k)};box.append(b);
+      }
+      $('home').append(h,box);
+    }
+    if(!$('home').firstChild){const p=document.createElement('p');p.className='empty';p.textContent='No tools found';$('home').append(p)}
+  };
+  let scroll=0;
+  const route=()=>{
+    const k=decodeURIComponent(location.hash.slice(1)),open=names.includes(k);
+    if(open&&!$('home').hidden)scroll=scrollY;
+    $('home').hidden=open;$('page').hidden=$('back').hidden=!open;$('find').hidden=open;
+    $('search').hidden=open||!$('search').dataset.on;$('title').textContent=open?k:'QUANT';
+    if(open)$('tool').value=k;
+    $('tool').onchange();scrollTo(0,open?0:scroll);
+  };
+  $('find').onclick=()=>{
+    const on=$('search').hidden;$('search').hidden=!on;$('search').dataset.on=on?'1':'';
+    if(on)$('search').focus();else{$('search').value='';list()}
+  };
+  $('search').oninput=list;
+  $('back').onclick=()=>history.back();
+  onhashchange=route;list();route();
+  $('copy').onclick=copy;
+  $('view').onclick=e=>{
+    if($('tool').value!=='Color Finder')return;
+    const c=$('view'),box=c.getBoundingClientRect(),d=c.getContext('2d').getImageData((e.clientX-box.left)*c.width/box.width,(e.clientY-box.top)*c.height/box.height,1,1).data;
+    $('out').textContent=color(d.slice(0,3).join(','));
+  };
+}
+</script>
