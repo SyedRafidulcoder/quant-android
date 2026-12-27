@@ -46,6 +46,15 @@ public class MainActivity extends Activity {
         if (web.canGoBack()) web.goBack(); else super.onBackPressed();
     }
 
+    @JavascriptInterface public void share(final String text) {
+        runOnUiThread(new Runnable() {
+            public void run() {
+                startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                    .setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share"));
+            }
+        });
+    }
+
     @JavascriptInterface public void save(String data, final String name, final String mime) {
         pending = Base64.decode(data, Base64.DEFAULT);
         runOnUiThread(new Runnable() {

@@ -34,6 +34,13 @@ body:has(#home[hidden])>header{max-width:640px}
   h3{margin-top:26px;font-size:13px}
   #page:not([hidden]){background:#16161a;border:1px solid #2a2a31;border-radius:24px;padding:24px}
 }
+#save,#copy{display:none}
+dialog{margin:auto auto 0;width:100%;max-width:520px;max-height:75vh;box-sizing:border-box;border:1px solid #2a2a31;border-radius:22px 22px 0 0;background:#16161a;color:#eee;padding:14px}
+dialog::backdrop{background:#000a}
+dialog button{display:block;width:100%;margin:6px 0;background:#23232a;color:#eee;text-align:left;overflow-wrap:anywhere}
+#swatches{display:flex;flex-wrap:wrap;gap:8px}
+#swatches button{width:auto;min-width:92px;font:13px monospace}
+audio{width:100%}
 </style>
 <header><button id="back" aria-label="Back" hidden>‹</button><h2 id="title">QUANT</h2><button id="find" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button></header>
 <input id="search" type="search" placeholder="Search tools" autocomplete="off" hidden>
@@ -43,7 +50,7 @@ body:has(#home[hidden])>header{max-width:640px}
 <textarea id="text" rows="6" placeholder="Input"></textarea>
 <input id="num" type="number" placeholder="Number (length / count / % / seconds)">
 <input id="file" type="file" accept="image/*">
-<button id="run">Run</button><canvas id="view"></canvas><div id="grid"></div><button id="save">Save image</button><pre id="out"></pre><button id="copy">Copy result</button>
+<button id="run">Run</button><canvas id="view"></canvas><div id="grid"></div><button id="save">Save image</button><pre id="out"></pre><button id="copy">Copy result</button><div id="swatches"></div><audio id="player" controls hidden></audio><button id="more" hidden>Options</button><dialog id="sheet"></dialog>
 </section>
 <script src="qrcode.js"></script>
 <script>
@@ -324,6 +331,39 @@ if(typeof document!=='undefined'){
   }catch{$('out').textContent='Invalid input'}};
   $('save').onclick=()=>result&&Android.save(result.url.split(',')[1],result.name,result.mime);
   const copy=()=>{const r=document.createRange();r.selectNodeContents($('out'));getSelection().removeAllRanges();getSelection().addRange(r);document.execCommand('copy')};
+  // Result menus: the choices depend on what the tool produced.
+  const sheet=$('sheet');let carry=null;
+  const copyText=t=>{const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();document.execCommand('copy');a.remove()};
+  const open=items=>{sheet.textContent='';for(const [label,fn] of [...items,['Cancel',()=>{}]]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{sheet.close();fn()};sheet.append(b)}sheet.showModal()};
+  const later=items=>()=>setTimeout(()=>open(items),0);
+  const b64=t=>btoa(Array.from(new TextEncoder().encode(t),c=>String.fromCharCode(c)).join(''));
+  const sendTo=(list,give)=>later(list.filter(k=>k!==$('tool').value).map(k=>[k,()=>{carry=give;location.hash=encodeURIComponent(k)}]));
+  const sendFile=async(list)=>{const {url,name,mime}=result,file=new File([await(await fetch(url)).blob()],name,{type:mime});
+    sendTo(list,()=>{const d=new DataTransfer();d.items.add(file);$('file').files=d.files;$('file').onchange()})()};
+  const saveImage=ext=>()=>{const mime='image/'+(ext==='jpg'?'jpeg':ext),c=$('view'),o=canvas(c.width,c.height),g=o.getContext('2d');if(ext==='jpg'){g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height)}g.drawImage(c,0,0);Android.save(o.toDataURL(mime,.92).split(',')[1],'quant.'+ext,mime)};
+  $('more').onclick=()=>{
+    const items=[],t=$('out').textContent;
+    if(result&&result.mime.startsWith('image/'))items.push(['Save as PNG',saveImage('png')],['Save as JPG',saveImage('jpg')],['Save as WEBP',saveImage('webp')],['Edit with another tool…',()=>sendFile(Object.keys(IMG))]);
+    else if(result)items.push(['Save audio (WAV)',$('save').onclick],['Edit with another tool…',()=>sendFile(Object.keys(AUDIO))]);
+    if(t&&!(result&&t==='Ready')){
+      const l=lines(t);
+      items.push(['Copy all',()=>copyText(t)]);
+      if(l.length>1)items.push(['Copy one line…',later(l.map(x=>[x,()=>copyText(x)]))]);
+      items.push(['Share text',()=>Android.share(t)],['Save as text file',()=>Android.save(b64(t),'quant.txt','text/plain')]);
+      if(TOOLS[$('tool').value])items.push(['Use as input in…',sendTo(Object.keys(TOOLS),()=>{$('text').value=t})]);
+    }
+    open(items);
+  };
+  const refresh=()=>{
+    const t=$('out').textContent,audio=result&&result.mime.startsWith('audio/');
+    $('more').hidden=!t&&!result;
+    $('player').hidden=!audio;if(audio){if($('player').src!==result.url)$('player').src=result.url}else{$('player').pause();$('player').removeAttribute('src')}
+    $('swatches').textContent='';
+    for(const h of new Set(t.match(/#[0-9A-F]{6}\b/gi)||[])){const b=document.createElement('button');b.textContent=h;b.style.background=h;b.style.color=lum(h)>.18?'#000':'#fff';b.onclick=()=>copyText(h);$('swatches').append(b)}
+  };
+  const watch=new MutationObserver(refresh);watch.observe($('out'),{subtree:true,childList:true,characterData:true});watch.observe($('save'),{attributes:true,attributeFilter:['hidden']});watch.observe($('view'),{attributes:true,attributeFilter:['hidden']});
+  const change=$('tool').onchange;
+  $('tool').onchange=()=>{sheet.close();change();refresh();if(carry){carry();carry=null}};
   $('tool').onchange();
   const names=[...$('tool').options].map(o=>o.value),colour=['Color converter','Color contrast','Color shades','Gradient maker'],
     text=['Word count','Letter case','Clean lines','JSON formatter','Base64','URL encoding','UUID generator','Password maker','Unix time'];
