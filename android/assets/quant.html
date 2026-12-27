@@ -41,7 +41,7 @@ body:has(#home[hidden])>header{max-width:640px}
 <section id="page" hidden>
 <select id="tool" hidden></select><select id="mode"></select>
 <textarea id="text" rows="6" placeholder="Input"></textarea>
-<input id="num" type="number" placeholder="Number (length / count / %)">
+<input id="num" type="number" placeholder="Number (length / count / % / seconds)">
 <input id="file" type="file" accept="image/*">
 <button id="run">Run</button><canvas id="view"></canvas><div id="grid"></div><button id="save">Save image</button><pre id="out"></pre><button id="copy">Copy result</button>
 </section>
@@ -93,6 +93,34 @@ Object.assign(TOOLS,{
  'Color shades':['',s=>{const c=color(s).slice(0,7);return [.8,.6,.4,.2].map(t=>mix(c,'#000000',t)).concat(c,[.2,.4,.6,.8].map(t=>mix(c,'#ffffff',t))).join('\n')}],
  'Gradient maker':['90deg,180deg,45deg,135deg',(s,m)=>`linear-gradient(${m}, ${pair(s).join(', ')})`]
 });
+// Deeper versions of the basic tools.
+const words=s=>s.split(/\s+/).filter(Boolean);
+TOOLS['Word count']=['',s=>{const w=words(s),u=new Set(w.map(x=>x.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')).filter(Boolean));
+  return `${[...s].length} characters (${[...s.replace(/\s/g,'')].length} without spaces)\n${w.length} words · ${u.size} unique\n${(s.match(/[^.!?]+[.!?]*/g)||[]).filter(x=>x.trim()).length} sentences · ${s?s.split('\n').length:0} lines\n${Math.ceil(w.length/200)} min read`}];
+const basicCase=TOOLS['Letter case'][1];
+TOOLS['Letter case']=['ABC,abc,Abc,Sentence,camelCase,snake_case,kebab-case',(s,m)=>{
+  if(m==='Sentence')return s.toLowerCase().replace(/(^\s*|[.!?]\s+)(\p{L})/gu,(x,a,c)=>a+c.toUpperCase());
+  if(/camel|_|-/.test(m))return lines(s).map(l=>{const w=l.replace(/(\p{Ll})(\p{Lu})/gu,'$1 $2').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
+    return m==='camelCase'?w.map((x,i)=>i?x[0].toUpperCase()+x.slice(1):x).join(''):w.join(m==='snake_case'?'_':'-')}).join('\n');
+  return basicCase(s,m)}];
+const basicClean=TOOLS['Clean lines'][1];
+TOOLS['Clean lines']=['Trim,Unique,Sort,Reverse,Shuffle,Number',(s,m)=>{const l=lines(s);
+  if(m==='Reverse')return l.reverse().join('\n');
+  if(m==='Number')return l.map((x,i)=>`${i+1}. ${x}`).join('\n');
+  if(m==='Shuffle'){for(let i=l.length-1;i>0;i--){const j=rand(i+1);[l[i],l[j]]=[l[j],l[i]]}return l.join('\n')}
+  return basicClean(s,m)}];
+const basicPassword=TOOLS['Password maker'][1];
+TOOLS['Password maker']=['Symbols,ABC123,PIN',(s,m,n)=>m==='PIN'?Array.from({length:n},()=>rand(10)).join(''):basicPassword(s,m,n),20];
+TOOLS['Color converter']=['',s=>{const base=color(s),[r,g,b]=[1,3,5].map(i=>parseInt(base.substr(i,2),16)/255),hi=Math.max(r,g,b),lo=Math.min(r,g,b),d=hi-lo,l=(hi+lo)/2;
+  const h=!d?0:hi===r?((g-b)/d+6)%6:hi===g?(b-r)/d+2:(r-g)/d+4;
+  return `${base}\nhsl(${Math.round(h*60)}, ${Math.round(d?d/(1-Math.abs(2*l-1))*100:0)}%, ${Math.round(l*100)}%)`}];
+const UNITS={Length:{mm:.001,cm:.01,m:1,km:1000,in:.0254,ft:.3048,yd:.9144,mi:1609.344},Weight:{g:.001,kg:1,t:1000,oz:.028349523125,lb:.45359237},Volume:{mL:.001,L:1,cup:.2365882365,gal:3.785411784},Speed:{'m/s':1,'km/h':1/3.6,mph:.44704,knot:1852/3600}};
+TOOLS['Unit converter']=[[...Object.keys(UNITS),'Temperature'].join(),(s,m)=>{
+  const [,v,from='']=s.trim().match(/^(-?[\d.,]+)\s*(.*)$/)||[],x=num(v||''),show=o=>Object.entries(o).map(([k,y])=>`${+y.toPrecision(6)} ${k}`).join('\n');
+  if(m==='Temperature'){const c=/^f/i.test(from)?(x-32)/1.8:/^k/i.test(from)?x-273.15:x;return show({'°C':c,'°F':c*1.8+32,K:c+273.15})}
+  const u=UNITS[m],key=Object.keys(u).find(k=>k.toLowerCase()===from.toLowerCase())||(from?null:Object.keys(u).find(k=>u[k]===1));
+  if(!key)throw 0;
+  return show(Object.fromEntries(Object.entries(u).map(([k,f])=>[k,x*u[key]/f])))}];
 const canvas=(w,h)=>{if(w*h>16e6||w<1||h<1)throw 0;const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 function draw(img,w,h,filter,x=0,y=0,W=w,H=h,bg){
   const c=canvas(W,H),g=c.getContext('2d');
@@ -104,8 +132,8 @@ const IMG={
  'Image info':['',null],
  'Rotate image':['Right,Left,Half,Mirror',(i,m)=>{const turn=m==='Right'||m==='Left',c=canvas(turn?i.height:i.width,turn?i.width:i.height),g=c.getContext('2d');g.translate(c.width/2,c.height/2);if(m==='Mirror')g.scale(-1,1);else g.rotate({Right:1,Left:-1,Half:2}[m]*Math.PI/2);g.drawImage(i,-i.width/2,-i.height/2);return c}],
  'Resize image':['',(i,m,n)=>draw(i,n,Math.max(1,Math.round(i.height*n/i.width))),1080],
- 'Crop image':['1:1,16:9,9:16,4:5',(i,m)=>{const [a,b]=m.split(':').map(Number),w=Math.max(1,Math.min(i.width,Math.floor(i.height*a/b))),h=Math.max(1,Math.min(i.height,Math.floor(i.width*b/a)));return draw(i,i.width,i.height,'',-(i.width-w)>>1,-(i.height-h)>>1,w,h)}],
- 'Photo filters':['Gray,Warm,Negative',(i,m)=>draw(i,i.width,i.height,{Gray:'grayscale(1)',Warm:'sepia(.35) saturate(1.3)',Negative:'invert(1)'}[m])],
+ 'Crop image':['1:1,16:9,9:16,4:5,4:3,3:2,21:9',(i,m)=>{const [a,b]=m.split(':').map(Number),w=Math.max(1,Math.min(i.width,Math.floor(i.height*a/b))),h=Math.max(1,Math.min(i.height,Math.floor(i.width*b/a)));return draw(i,i.width,i.height,'',-(i.width-w)>>1,-(i.height-h)>>1,w,h)}],
+ 'Photo filters':['Gray,Warm,Negative,Cool,Bright,Contrast,Vivid',(i,m,n)=>{const t=Math.min(n,100)/100;return draw(i,i.width,i.height,{Gray:`grayscale(${t})`,Warm:`sepia(${.35*t}) saturate(${1+.3*t})`,Negative:`invert(${t})`,Cool:`hue-rotate(${20*t}deg) saturate(${1-.1*t})`,Bright:`brightness(${1+.4*t})`,Contrast:`contrast(${1+.6*t})`,Vivid:`saturate(${1+t})`}[m])},100],
  'Blur image':['',(i,m,n)=>draw(i,i.width,i.height,`blur(${n}px)`),5],
  'Pixelate':['',(i,m,n)=>{n=Math.max(2,n);const small=draw(i,Math.ceil(i.width/n),Math.ceil(i.height/n)),c=canvas(i.width,i.height),g=c.getContext('2d');g.imageSmoothingEnabled=false;g.drawImage(small,0,0,small.width*n,small.height*n);return c},12],
  'JPEG compression':['75,55,90',i=>draw(i,i.width,i.height,'',0,0,i.width,i.height,'#fff')],
@@ -146,7 +174,7 @@ const AUDIO={
  'Mono audio':['Mix,Left,Right',(b,m)=>{const c=channels(b),o=make(1,b.length,b.sampleRate),d=o.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=m==='Left'?c[0][i]:m==='Right'?c[c.length-1][i]:c.reduce((a,x)=>a+x[i],0)/c.length;return o}],
  'Audio speed':['0.5,0.75,1.5,2',(b,m)=>render(b,+m)],
  'Bass boost':['3,6,9',(b,m)=>render(b,1,+m)],
- 'Fade in':['1,2,5',(b,m)=>{const L=m*b.sampleRate;for(const d of channels(b))for(let i=0;i<Math.min(L,d.length);i++)d[i]*=i/L;return b}],
+ 'Audio fade':['In,Out,Both',(b,m,n)=>{const L=Math.min(b.length,Math.max(1,n*b.sampleRate));for(const d of channels(b))for(let i=0;i<L;i++){if(m!=='Out')d[i]*=i/L;if(m!=='In')d[d.length-1-i]*=i/L}return b},2],
  'Normalize audio':['',b=>{let peak=0;for(const d of channels(b))for(const x of d)peak=Math.max(peak,Math.abs(x));if(peak)for(const d of channels(b))for(let i=0;i<d.length;i++)d[i]*=.97/peak;return b}],
  'Shorten pauses':['',b=>{
   const c=channels(b),F=Math.round(b.sampleRate/50),keep=[];let quiet=0;
@@ -154,6 +182,28 @@ const AUDIO={
   const o=make(c.length,keep.reduce((a,p)=>a+Math.min(F,b.length-p),0),b.sampleRate);
   c.forEach((d,j)=>{let at=0;for(const p of keep){const part=d.subarray(p,p+F);o.getChannelData(j).set(part,at);at+=part.length}});return o}]
 };
+// More tools from the original QUANT.
+IMG['Draw on image']=['Red,Black,White,Green,Blue,Yellow',i=>draw(i,i.width,i.height),8];
+AUDIO['Audio tempo']=['0.75,1.25,1.5,2',(b,m)=>{ // overlap-add, keeps pitch
+  const r=+m,W=2048,H=W/2,N=Math.max(W,Math.floor(b.length/r)),o=make(b.numberOfChannels,N,b.sampleRate);
+  channels(b).forEach((d,c)=>{const out=o.getChannelData(c);for(let p=0;p<N;p+=H){const q=Math.floor(p*r);for(let i=0;i<W&&p+i<N&&q+i<d.length;i++){const w=p===0&&i<H?1:.5-.5*Math.cos(2*Math.PI*i/W);out[p+i]+=d[q+i]*w}}});
+  return o}];
+AUDIO['Reduce noise']=['Light,Medium,Strong',(b,m)=>{
+  const limit={Light:.01,Medium:.025,Strong:.05}[m],F=512;
+  for(const d of channels(b)){let g=1;for(let p=0;p<d.length;p+=F){const e=Math.min(p+F,d.length);let sum=0;for(let i=p;i<e;i++)sum+=d[i]*d[i];const to=Math.sqrt(sum/(e-p))<limit?.1:1;for(let i=p;i<e;i++){g+=(to-g)*.01;d[i]*=g}}}
+  return b}];
+AUDIO['Audio effects']=['Echo,Robot,Telephone,Reverse',(b,m)=>{
+  for(const d of channels(b)){
+    if(m==='Reverse')d.reverse();
+    else if(m==='Robot')for(let i=0;i<d.length;i++)d[i]*=Math.sin(2*Math.PI*50*i/b.sampleRate);
+    else if(m==='Echo'){const L=Math.round(b.sampleRate/4);for(let i=L;i<d.length;i++)d[i]+=d[i-L]*.45}
+    else{let low=0,base=0;for(let i=0;i<d.length;i++){low+=(d[i]-low)*.35;base+=(low-base)*.04;d[i]=(low-base)*1.5}}
+  }
+  return b}];
+AUDIO['Repeat audio']=['2,3,5,10',(b,m)=>{
+  if(b.length*m>b.sampleRate*600)throw 0;
+  const o=make(b.numberOfChannels,b.length*m,b.sampleRate);
+  channels(b).forEach((d,c)=>{for(let i=0;i<+m;i++)o.getChannelData(c).set(d,i*d.length)});return o}];
 const OTHER={'QR code':['',null],'Video frame':['',null,0]};
 const grab=(file,at)=>new Promise((ok,no)=>{
   const v=document.createElement('video');v.muted=true;v.preload='auto';v.onerror=no;
@@ -197,7 +247,7 @@ const ICONS={
  'Mono audio':'<path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>',
  'Audio speed':'<path d="M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6"/><circle cx="12" cy="14" r="1"/>',
  'Bass boost':'<path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>',
- 'Fade in':'<path d="M3 19h18V5L3 19Z"/>',
+ 'Audio fade':'<path d="M3 19h18V5L3 19Z"/>',
  'Normalize audio':'<path d="M3 7h18M3 17h18M7 4v6m9 4v6"/>',
  'Shorten pauses':'<path d="M3 9h4l5-4v14l-5-4H3zM16 10l5 5m0-5-5 5"/>',
  'QR code':'<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4v4m-7-4v4h3m4-7h-.1M6.5 6.5h.1m10.9 0h.1m-11.1 11h.1"/>',
@@ -206,13 +256,14 @@ const ICONS={
  'Countdown':'<path d="M5 3h14M5 21h14M7 3v5l5 4-5 4v5m10 0v-5l-5-4 5-4V3"/>',
  'Symbol library':'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'
 };
+Object.assign(ICONS,{'Unit converter':ICONS['Data size'],'Draw on image':ICONS['Color Finder'],'Audio tempo':ICONS['Audio speed'],'Reduce noise':'<path d="M2 10v4m4-8v12m4-15v18m4-14v10m4-12v14m4-9v4"/>','Audio effects':ICONS['Photo filters'],'Repeat audio':'<path d="M4 12V8h15m-3-3 3 3-3 3M20 12v4H5m3 3-3-3 3-3"/>'});
 const SYMBOLS=[...'←↑→↓↔⇒★☆✓✗•·…—–°±×÷≠≈≤≥∞√π€£¥©®™§¶♥♦♣♠♪☀☾⚡✦'];
 if(typeof document!=='undefined'){
   const $=id=>document.getElementById(id);
   for(const k of [...Object.keys(TOOLS),...Object.keys(IMG),...Object.keys(AUDIO),...Object.keys(OTHER),'Stopwatch','Countdown','Symbol library'])$('tool').add(new Option(k));
   let image=null,result=null,timer=0;
   const stop=()=>{clearInterval(timer);timer=0};
-  const clear=()=>{result=null;$('save').textContent='Save image';$('view').hidden=$('save').hidden=true;$('out').textContent=''};
+  const clear=()=>{$('view').style.touchAction='';result=null;$('save').textContent='Save image';$('view').hidden=$('save').hidden=true;$('out').textContent=''};
   $('tool').onchange=()=>{
     const k=$('tool').value,t=TOOLS[k]||IMG[k]||AUDIO[k]||OTHER[k]||['',null,k==='Countdown'?60:undefined],modes=t[0],n=t[2];
     stop();clear();$('grid').textContent='';
@@ -231,7 +282,7 @@ if(typeof document!=='undefined'){
     const k=$('tool').value,m=$('mode').value,n=Math.round(Math.min(Math.max(+$('num').value||0,0),10000));
     if(k==='Stopwatch'||k==='Countdown'){
       if(timer)return stop();
-      const t0=Date.now(),tick=()=>{let t=(Date.now()-t0)/1000;if(k==='Countdown'){t=Math.max(0,n-t);if(!t){stop();navigator.vibrate?.(500)}}$('out').textContent=t.toFixed(1)+' s'};
+      const t0=Date.now(),tick=()=>{let t=(Date.now()-t0)/1000;if(k==='Countdown'){t=Math.max(0,n-t);if(!t){stop();navigator.vibrate?.(500)}}$('out').textContent=`${Math.floor(t/60)}:${(t%60).toFixed(1).padStart(4,'0')}`};
       timer=setInterval(tick,100);return tick();
     }
     clear();
@@ -243,6 +294,7 @@ if(typeof document!=='undefined'){
     const show=(c,ext,quality)=>{
       const mime='image/'+(ext==='jpg'?'jpeg':ext);result={url:c.toDataURL(mime,quality),name:'quant.'+ext,mime};
       $('view').width=c.width;$('view').height=c.height;$('view').getContext('2d').drawImage(c,0,0);$('view').hidden=$('save').hidden=false;
+      $('view').style.touchAction=k==='Draw on image'?'none':'';
     };
     if(k==='QR code'){
       qrcode.stringToBytes=qrcode.stringToBytesFuncs['UTF-8'];
@@ -313,6 +365,11 @@ if(typeof document!=='undefined'){
   $('back').onclick=()=>history.back();
   onhashchange=route;list();route();
   $('copy').onclick=copy;
+  let pen=null;
+  const at=e=>{const c=$('view'),r=c.getBoundingClientRect();return [(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height]};
+  $('view').onpointerdown=e=>{if($('tool').value!=='Draw on image')return;pen=at(e);$('view').setPointerCapture(e.pointerId)};
+  $('view').onpointermove=e=>{if(!pen)return;const c=$('view'),g=c.getContext('2d'),p=at(e);g.strokeStyle=$('mode').value.toLowerCase();g.lineWidth=Math.max(1,(+$('num').value||8)*c.width/1000);g.lineCap='round';g.beginPath();g.moveTo(...pen);g.lineTo(...p);g.stroke();pen=p};
+  $('view').onpointerup=$('view').onpointercancel=()=>{if(pen&&result)result.url=$('view').toDataURL(result.mime);pen=null};
   $('view').onclick=e=>{
     if($('tool').value!=='Color Finder')return;
     const c=$('view'),box=c.getBoundingClientRect(),d=c.getContext('2d').getImageData((e.clientX-box.left)*c.width/box.width,(e.clientY-box.top)*c.height/box.height,1,1).data;
