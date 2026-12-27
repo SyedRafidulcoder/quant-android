@@ -1,5 +1,5 @@
 <h1 align="center">QUANT</h1>
-<p align="center">Record game clips, translate chat and connect your phone.<br><b>103 tools in one Windows app.</b><br>Linux beta available.<b></b></p>
+<p align="center">Record game clips, translate chat and connect your phone.<br><b>103 tools in one Windows app.</b><br>Linux beta available. <a href="#android">Android port</a> with 43 tools.<b></b></p>
 
 <p align="center">
   <a href="https://github.com/noqter/QUANT/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/noqter/QUANT?style=flat-square&amp;label=Release&amp;labelColor=19191d&amp;color=60e5a0"></a>
@@ -106,6 +106,18 @@ cargo build --release --bin quant-linux
 ```
 
 See the [Linux guide](docs/linux.md) for the AppImage, the system packages each tool needs and the limits on GNOME and KDE.
+
+## Android
+
+An Android 7.0+ app with 43 of the tools: images, audio, text, colour and everyday utilities. It has a searchable picker and layouts for phones and tablets. It is a separate WebView app, so its tools can behave differently from the desktop ones. For example, audio is saved as WAV and changing audio speed also changes pitch.
+
+Build `Quant.apk` with a JDK, `zip` and the Android build tools (`aapt2`, `d8` or `dalvik-exchange`, `zipalign`, `apksigner`):
+
+```sh
+ANDROID_HOME=/path/to/android-sdk bash scripts/build-apk.sh
+```
+
+The first build creates `android/quant.keystore`. Keep a backup, because updates must be signed with the same key.
 
 ## Source code
 
