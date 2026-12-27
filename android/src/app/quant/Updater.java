@@ -3,13 +3,14 @@ package app.quant;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageInstaller;
+import android.os.Build;
 import android.widget.Toast;
 import java.io.*;
 import java.net.*;
 import java.security.MessageDigest;
 import org.json.JSONObject;
 
-/** Installs a newer Quant.apk from the repository. Android asks the user to confirm. */
+/** Installs a newer Quant.apk from the repository. Android may ask the user to confirm. */
 final class Updater {
     private static final String BASE = "https://raw.githubusercontent.com/SyedRafidulcoder/quant-android/main/";
     static final String STATUS = "app.quant.INSTALL_STATUS";
@@ -20,26 +21,12 @@ final class Updater {
                 try {
                     final JSONObject v = new JSONObject(new String(get("version.json"), "UTF-8"));
                     int have = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionCode;
-                    if (v.getInt("versionCode") > have) ask(app, v);
+                    if (v.getInt("versionCode") > have) install(app, v.optString("sha256"));
                 } catch (Exception e) {
                     // Offline or nothing published yet: stay quiet.
                 }
             }
         }.start();
-    }
-
-    private static void ask(final Activity app, final JSONObject v) {
-        app.runOnUiThread(new Runnable() {
-            public void run() {
-                if (app.isFinishing()) return;
-                new AlertDialog.Builder(app).setTitle("Update available")
-                    .setMessage("QUANT " + v.optString("versionName"))
-                    .setNegativeButton("Later", null)
-                    .setPositiveButton("Update", new DialogInterface.OnClickListener() {
-                        public void onClick(DialogInterface d, int w) { install(app, v.optString("sha256")); }
-                    }).show();
-            }
-        });
     }
 
     private static void install(final Activity app, final String sha256) {
@@ -52,8 +39,12 @@ final class Updater {
                     for (byte b : MessageDigest.getInstance("SHA-256").digest(apk)) hex.append(String.format("%02x", b & 255));
                     if (!hex.toString().equals(sha256)) throw new IOException("checksum");
                     PackageInstaller installer = app.getPackageManager().getPackageInstaller();
-                    int id = installer.createSession(new PackageInstaller.SessionParams(
-                        PackageInstaller.SessionParams.MODE_FULL_INSTALL));
+                    PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                        PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                    // Android 12+ can then update without asking. 2 is USER_ACTION_NOT_REQUIRED.
+                    if (Build.VERSION.SDK_INT >= 31)
+                        PackageInstaller.SessionParams.class.getMethod("setRequireUserAction", int.class).invoke(params, 2);
+                    int id = installer.createSession(params);
                     try (PackageInstaller.Session session = installer.openSession(id)) {
                         try (OutputStream out = session.openWrite("quant", 0, apk.length)) {
                             out.write(apk);
